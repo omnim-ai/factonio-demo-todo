@@ -103,22 +103,44 @@ const SCRIPT = `
     });
   }
 
+  // Controls whose own mutation has not settled yet; re-renders keep them disabled.
+  var busy = {};
+
+  function control(key) {
+    return list.querySelector('[data-focus-key="' + key + '"]');
+  }
+
+  // Runs on every outcome: re-enable whichever element now carries the key
+  // (the original or its re-rendered replacement) and return focus to it.
+  function release(key) {
+    delete busy[key];
+    var current = control(key);
+    if (current) current.disabled = false;
+    if (pendingFocus !== key) return;
+    pendingFocus = null;
+    (current || input).focus();
+  }
+
+  function track(el, key, method, path, body, onFailure) {
+    el.disabled = true;
+    busy[key] = true;
+    pendingFocus = key;
+    mutate(method, path, body).then(null, onFailure).then(function () { release(key); });
+  }
+
   function renderTodo(todo) {
     var item = document.createElement("li");
     if (todo.completed) item.className = "done";
     var label = document.createElement("label");
     var box = document.createElement("input");
+    var toggleKey = "toggle-" + todo.id;
     box.type = "checkbox";
     box.checked = todo.completed;
-    box.setAttribute("data-focus-key", "toggle-" + todo.id);
+    box.disabled = busy[toggleKey] === true;
+    box.setAttribute("data-focus-key", toggleKey);
     box.addEventListener("change", function () {
-      box.disabled = true;
-      pendingFocus = "toggle-" + todo.id;
-      mutate("PATCH", "/api/todos/" + todo.id, { completed: box.checked }).then(null, function () {
-        pendingFocus = null;
+      track(box, toggleKey, "PATCH", "/api/todos/" + todo.id, { completed: box.checked }, function () {
         box.checked = todo.completed;
-        box.disabled = false;
-        box.focus();
       });
     });
     var title = document.createElement("span");
@@ -127,18 +149,14 @@ const SCRIPT = `
     label.appendChild(box);
     label.appendChild(title);
     var remove = document.createElement("button");
+    var deleteKey = "delete-" + todo.id;
     remove.type = "button";
     remove.textContent = "Delete";
-    remove.setAttribute("data-focus-key", "delete-" + todo.id);
+    remove.disabled = busy[deleteKey] === true;
+    remove.setAttribute("data-focus-key", deleteKey);
     remove.setAttribute("aria-label", "Delete todo: " + todo.title);
     remove.addEventListener("click", function () {
-      remove.disabled = true;
-      pendingFocus = "delete-" + todo.id;
-      mutate("DELETE", "/api/todos/" + todo.id).then(null, function () {
-        pendingFocus = null;
-        remove.disabled = false;
-        remove.focus();
-      });
+      track(remove, deleteKey, "DELETE", "/api/todos/" + todo.id, undefined, function () {});
     });
     item.appendChild(label);
     item.appendChild(remove);
@@ -146,26 +164,30 @@ const SCRIPT = `
   }
 
   function render(todos) {
-    var focusKey = pendingFocus;
-    pendingFocus = null;
     list.replaceChildren.apply(list, todos.map(renderTodo));
     list.hidden = todos.length === 0;
     empty.hidden = todos.length !== 0;
-    if (focusKey === null) return;
-    var target = list.querySelector('[data-focus-key="' + focusKey + '"]');
-    (target || input).focus();
   }
 
+  // Only the most recently started refresh may touch the page, so a slow
+  // older response can never overwrite newer state.
+  var loadSeq = 0;
+
   function load() {
+    var seq = ++loadSeq;
     return request("GET", "/api/todos").then(function (data) {
+      if (seq !== loadSeq) return;
       loading.hidden = true;
       render(data.todos);
     }, function (err) {
+      if (seq !== loadSeq) return;
       loading.hidden = true;
       showError(err.message);
     });
   }
 
+  // Rejects only when the mutation itself fails; a failed follow-up refresh
+  // is reported by load() and must not roll back a write the server applied.
   function mutate(method, path, body) {
     return request(method, path, body).then(function (result) {
       clearError();
