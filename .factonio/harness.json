@@ -1,0 +1,301 @@
+{
+  "schema_version": 4,
+  "repo": "omnim-ai/factonio-demo-todo",
+  "generated_at": "2026-12-10T21:55:34Z",
+  "base_commit": "305ba60f6ae8c37285aabf11e73feb593aa099ab",
+  "stack": [
+    "node"
+  ],
+  "runtime": {
+    "runner": "host"
+  },
+  "cache_env": {
+    "NPM_CONFIG_CACHE": "{cache_dir}/npm",
+    "YARN_CACHE_FOLDER": "{cache_dir}/yarn",
+    "PNPM_STORE_DIR": "{cache_dir}/pnpm-store",
+    "BUN_INSTALL_CACHE_DIR": "{cache_dir}/bun",
+    "TURBO_CACHE_DIR": "{cache_dir}/turbo",
+    "NX_CACHE_DIRECTORY": "{cache_dir}/nx",
+    "COREPACK_HOME": "{cache_dir}/corepack"
+  },
+  "regenerable_dirs": [
+    ".next",
+    ".nuxt",
+    ".parcel-cache",
+    ".svelte-kit",
+    ".turbo",
+    "coverage",
+    "dist",
+    "node_modules"
+  ],
+  "phases": {
+    "launch": [
+      "bun install --frozen-lockfile",
+      "export TODO_TMP=\"$(mktemp -d)\"",
+      "PORT=3123 TODO_DB_PATH=\"$TODO_TMP/todos.db\" bun run start > \"$TODO_TMP/server.log\" 2>&1 &",
+      "echo $! > \"$TODO_TMP/server.pid\"",
+      "until grep -q \"^Listening on http://localhost:3123$\" \"$TODO_TMP/server.log\"; do sleep 0.2; done"
+    ],
+    "doctor": [
+      "git --version",
+      "bun --version",
+      "node --version",
+      "python3 --version",
+      "curl --version"
+    ],
+    "drive": [
+      "bun run check",
+      "bun run lint:sarif",
+      "sh .factonio/smoke.sh",
+      "curl -si http://localhost:3123/api/health",
+      "curl -si http://localhost:3123/",
+      "curl -si -X POST http://localhost:3123/api/todos -H 'Content-Type: application/json' -d '{\"title\":\"Buy milk\"}'",
+      "curl -si http://localhost:3123/api/todos",
+      "curl -si -X PATCH http://localhost:3123/api/todos/1 -H 'Content-Type: application/json' -d '{\"completed\":true}'",
+      "curl -si -X DELETE http://localhost:3123/api/todos/1",
+      "curl -si -X POST http://localhost:3123/api/todos -H 'Content-Type: application/json' -d '{\"title\":\"   \"}'",
+      "curl -si http://localhost:3123/nope"
+    ],
+    "evidence": [
+      "Record every command with its exit code and the last lines of stdout/stderr.",
+      "Capture HTTP status, Content-Type and body for each probed route, plus a screenshot of http://localhost:3123/ at 375px and desktop widths.",
+      "Keep build/factonio/{oxlint.sarif,junit.xml,coverage/lcov.info} from bun run check / lint:sarif."
+    ],
+    "cleanup": [
+      "kill \"$(cat \"$TODO_TMP/server.pid\")\"",
+      "rm -rf \"$TODO_TMP\" build/factonio"
+    ]
+  },
+  "feature_map": [
+    {
+      "id": "domain",
+      "surface": "Module",
+      "paths": [
+        "src/domain/**"
+      ],
+      "commands": [
+        "bun test tests/domain.test.ts"
+      ],
+      "scenarios": [
+        "Titles are trimmed and must be 1-200 code points",
+        "Todo ids match ^[1-9][0-9]*$ and are <= 2^53-1",
+        "sortTodos orders by createdAt then id without mutating input"
+      ]
+    },
+    {
+      "id": "persistence",
+      "surface": "Module",
+      "paths": [
+        "src/db/**"
+      ],
+      "commands": [
+        "bun test tests/db.test.ts"
+      ],
+      "scenarios": [
+        "Todos persist across reopen of a file database (WAL)",
+        "Ids are never reused after deletion"
+      ]
+    },
+    {
+      "id": "api",
+      "surface": "HTTP",
+      "paths": [
+        "src/server/**",
+        "src/index.ts"
+      ],
+      "commands": [
+        "bun test tests/server.test.ts",
+        "sh .factonio/smoke.sh"
+      ],
+      "scenarios": [
+        "CRUD on /api/todos returns the JSON envelope and status codes",
+        "Wrong method returns 405 with Allow; unknown path returns 404",
+        "Unexpected faults return 500 without leaking internals"
+      ]
+    },
+    {
+      "id": "web",
+      "surface": "UI",
+      "paths": [
+        "src/web/**"
+      ],
+      "commands": [
+        "bun test tests/web.test.ts"
+      ],
+      "scenarios": [
+        "GET / serves the self-contained todo page",
+        "Add, toggle and delete work keyboard-only; titles render as literal text"
+      ]
+    },
+    {
+      "id": "tooling",
+      "surface": "Config",
+      "paths": [
+        "package.json",
+        "bun.lock",
+        "tsconfig.json",
+        ".oxlintrc.json",
+        ".dependency-cruiser.cjs",
+        "bunfig.toml",
+        ".github/workflows/**"
+      ],
+      "commands": [
+        "bun run check"
+      ],
+      "scenarios": [
+        "bun install --frozen-lockfile then bun run check exits 0"
+      ]
+    },
+    {
+      "id": "tests",
+      "surface": "Tests",
+      "paths": [
+        "tests/**"
+      ],
+      "commands": [
+        "bun test"
+      ],
+      "scenarios": [
+        "bun test passes with >= 90% line and function coverage under test:ci"
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "name": "typecheck-js",
+      "kind": "static_check",
+      "command": "bun run typecheck",
+      "optional": false,
+      "description": "Strict TypeScript type check (tsc -p ., tsconfig.json)."
+    },
+    {
+      "name": "lint-js",
+      "kind": "static_check",
+      "command": "bun run lint:sarif",
+      "optional": false,
+      "description": "oxlint (.oxlintrc.json) as SARIF; zero error-level results.",
+      "report": {
+        "parser": "sarif",
+        "path": "build/factonio/oxlint.sarif",
+        "thresholds": {
+          "max_error_count": 0.0,
+          "max_note_count": null,
+          "max_total_count": null,
+          "max_warning_count": null
+        }
+      }
+    },
+    {
+      "name": "tests-js",
+      "kind": "custom",
+      "command": "mkdir -p build/factonio && rm -f build/factonio/coverage-js.info && bun run test:ci && cp build/factonio/coverage/lcov.info build/factonio/coverage-js.info",
+      "optional": false,
+      "description": "bun test with LCOV + JUnit (bun run test:ci); feeds code-health-js.",
+      "exclusive": true,
+      "report": {
+        "parser": "lcov",
+        "path": "build/factonio/coverage/lcov.info",
+        "thresholds": {
+          "min_changed_line_coverage": null,
+          "min_line_coverage": 90
+        }
+      }
+    },
+    {
+      "name": "code-health-js",
+      "kind": "code_health",
+      "command": "mkdir -p build/factonio && npx --no-install oxlint -c .factonio/oxlint-complexity.json -f sarif > build/factonio/complexity-js.sarif && test -f build/factonio/coverage-js.info && python3 .factonio/crap_check.py --complexity build/factonio/complexity-js.sarif --lcov build/factonio/coverage-js.info --out build/factonio/code-health-js.json",
+      "optional": false,
+      "description": "Changed-function CRAP (<= 10) from oxlint complexity and tests-js LCOV coverage.",
+      "max_crap": 10,
+      "changed_only": true,
+      "report": {
+        "parser": "code_health",
+        "path": "build/factonio/code-health-js.json",
+        "thresholds": {
+          "max_dry_failed": null,
+          "max_error_count": 0.0,
+          "max_violation_count": 0.0,
+          "max_worst_crap": null
+        }
+      }
+    },
+    {
+      "name": "architecture-js",
+      "kind": "architecture",
+      "command": "mkdir -p build/factonio && npx --no-install depcruise --config .dependency-cruiser.cjs --output-type json src > build/factonio/depcruise.json && python3 .factonio/depcruise_to_sarif.py build/factonio/depcruise.json build/factonio/architecture-js.sarif",
+      "optional": false,
+      "description": "dependency-cruiser layer rules (.dependency-cruiser.cjs) as SARIF; zero errors.",
+      "report": {
+        "parser": "sarif",
+        "path": "build/factonio/architecture-js.sarif",
+        "thresholds": {
+          "max_error_count": 0.0,
+          "max_note_count": null,
+          "max_total_count": null,
+          "max_warning_count": null
+        }
+      }
+    },
+    {
+      "name": "smoke-http",
+      "kind": "custom",
+      "command": "sh .factonio/smoke.sh",
+      "optional": false,
+      "description": "Boots bun run start on a free port against a temp TODO_DB_PATH and probes every route."
+    }
+  ],
+  "toolkit": {
+    "js_ts": {
+      "adopted": [
+        "bun-test",
+        "dependency-cruiser",
+        "oxlint",
+        "tsc"
+      ],
+      "recommended": [
+        "fast-check",
+        "stryker"
+      ]
+    }
+  },
+  "discovered_surfaces": {
+    "routes": [],
+    "cli_commands": [],
+    "entrypoints": [
+      "package.json"
+    ]
+  },
+  "gap_waivers": [
+    {
+      "gap": "property_test",
+      "reason": "Starter template: fast-check property tests are an explicit non-goal (spec.md Non-goals); domain rules are covered by example-based tests in tests/domain.test.ts."
+    },
+    {
+      "gap": "mutation",
+      "reason": "Starter template: Stryker mutation testing is an explicit non-goal (spec.md Non-goals); left for a later cookbook."
+    }
+  ],
+  "dep_cache": {
+    "trees": [
+      {
+        "installer": [
+          "bun",
+          "install",
+          "--frozen-lockfile"
+        ],
+        "dir": "node_modules",
+        "lockfiles": [
+          "bun.lock",
+          "package.json"
+        ],
+        "probes": [
+          [
+            "bun",
+            "--version"
+          ]
+        ]
+      }
+    ]
+  }
+}
