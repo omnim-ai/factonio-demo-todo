@@ -2,6 +2,7 @@ import type { Server } from "bun";
 import { parseCreateInput, parsePatchInput, parseTodoId, sortTodos } from "../domain/todo";
 import type { Result } from "../domain/todo";
 import type { TodoStore } from "../db/store";
+import { renderPage } from "../web/page";
 
 type Handler = (req: Request) => Promise<Response>;
 
@@ -28,6 +29,11 @@ async function readJson(req: Request): Promise<Result<unknown>> {
 
 const health = async (req: Request) =>
   req.method === "GET" ? json(200, { ok: true }) : methodNotAllowed("GET");
+
+const page = async (req: Request) =>
+  req.method === "GET"
+    ? new Response(renderPage(), { headers: { "Content-Type": "text/html; charset=utf-8" } })
+    : methodNotAllowed("GET");
 
 function route(store: TodoStore): Handler {
   const collection = async (req: Request) => {
@@ -59,6 +65,7 @@ function route(store: TodoStore): Handler {
 
   return async (req) => {
     const { pathname } = new URL(req.url);
+    if (pathname === "/") return page(req);
     if (pathname === "/api/health") return health(req);
     if (pathname === "/api/todos") return collection(req);
     const match = TODO_ITEM_PATH.exec(pathname);
