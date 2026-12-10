@@ -87,12 +87,13 @@ rm -rf "$TODO_TMP" build/factonio
 
 ## Hooks
 
-Repo-defined checks. All hooks are required: a failure rejects the change. Property and mutation testing are
+Repo-defined checks, run after the `setup_steps` install (`bun install --frozen-lockfile`) so a fresh checkout
+has `node_modules`. All hooks are required: a failure rejects the change. Property and mutation testing are
 waived (`gap_waivers`) for this starter template.
 
 - **typecheck-js** (`static_check`): `bun run typecheck`
 - **lint-js** (`static_check`): `bun run lint:sarif` [report: SARIF `build/factonio/oxlint.sarif`, `max_error_count: 0`]
 - **tests-js** (`custom`): `mkdir -p build/factonio && rm -f build/factonio/coverage-js.info && bun run test:ci && cp build/factonio/coverage/lcov.info build/factonio/coverage-js.info` [report: LCOV `build/factonio/coverage/lcov.info`, `min_line_coverage: 90`; JUnit `build/factonio/junit.xml`]
-- **code-health-js** (`code_health`): `mkdir -p build/factonio && npx --no-install oxlint -c .factonio/oxlint-complexity.json -f sarif > build/factonio/complexity-js.sarif && test -f build/factonio/coverage-js.info && python3 .factonio/crap_check.py --complexity build/factonio/complexity-js.sarif --lcov build/factonio/coverage-js.info --out build/factonio/code-health-js.json` [max_crap: `10`; changed_only: `true`; runs after tests-js]
-- **architecture-js** (`architecture`): `mkdir -p build/factonio && npx --no-install depcruise --config .dependency-cruiser.cjs --output-type json src > build/factonio/depcruise.json && python3 .factonio/depcruise_to_sarif.py build/factonio/depcruise.json build/factonio/architecture-js.sarif` [report: SARIF `build/factonio/architecture-js.sarif`, `max_error_count: 0`]
+- **code-health-js** (`code_health`): `mkdir -p build/factonio && ./node_modules/.bin/oxlint -c .factonio/oxlint-complexity.json -f sarif > build/factonio/complexity-js.sarif && test -f build/factonio/coverage-js.info && python3 .factonio/crap_check.py --complexity build/factonio/complexity-js.sarif --lcov build/factonio/coverage-js.info --out build/factonio/code-health-js.json` [max_crap: `10`; changed_only: `true`; runs after tests-js]
+- **architecture-js** (`architecture`): `mkdir -p build/factonio && ./node_modules/.bin/depcruise --config .dependency-cruiser.cjs --output-type json src > build/factonio/depcruise.json && python3 .factonio/depcruise_to_sarif.py build/factonio/depcruise.json build/factonio/architecture-js.sarif` [report: SARIF `build/factonio/architecture-js.sarif`, `max_error_count: 0`]
 - **smoke-http** (`custom`): `sh .factonio/smoke.sh`: boots `bun run start` with `PORT=0` and a temp `TODO_DB_PATH`, probes every route, cleans up.

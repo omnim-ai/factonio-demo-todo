@@ -10,7 +10,7 @@ adds due dates, priority tags and smart filters on top.
 
 - [Bun](https://bun.sh) 1.4.4 (pinned in `package.json` `packageManager` and CI)
 - Git
-- For the Factonio harness hooks: Node.js (`npx`), Python 3 and `curl`
+- For the Factonio harness hooks: Node.js (runs `dependency-cruiser`), Python 3 and `curl`
 - For the cookbook: [Hermes](https://hermes-agent.nousresearch.com/docs) with the Factonio plugin enabled
 
 No database server is needed: storage is `bun:sqlite`.

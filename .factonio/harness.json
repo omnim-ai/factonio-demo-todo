@@ -9,6 +9,16 @@
   "runtime": {
     "runner": "host"
   },
+  "setup_steps": [
+    {
+      "cwd": ".",
+      "argv": [
+        "bun",
+        "install",
+        "--frozen-lockfile"
+      ]
+    }
+  ],
   "cache_env": {
     "NPM_CONFIG_CACHE": "{cache_dir}/npm",
     "YARN_CACHE_FOLDER": "{cache_dir}/yarn",
@@ -204,7 +214,7 @@
     {
       "name": "code-health-js",
       "kind": "code_health",
-      "command": "mkdir -p build/factonio && npx --no-install oxlint -c .factonio/oxlint-complexity.json -f sarif > build/factonio/complexity-js.sarif && test -f build/factonio/coverage-js.info && python3 .factonio/crap_check.py --complexity build/factonio/complexity-js.sarif --lcov build/factonio/coverage-js.info --out build/factonio/code-health-js.json",
+      "command": "mkdir -p build/factonio && ./node_modules/.bin/oxlint -c .factonio/oxlint-complexity.json -f sarif > build/factonio/complexity-js.sarif && test -f build/factonio/coverage-js.info && python3 .factonio/crap_check.py --complexity build/factonio/complexity-js.sarif --lcov build/factonio/coverage-js.info --out build/factonio/code-health-js.json",
       "optional": false,
       "description": "Changed-function CRAP (<= 10) from oxlint complexity and tests-js LCOV coverage.",
       "max_crap": 10,
@@ -223,7 +233,7 @@
     {
       "name": "architecture-js",
       "kind": "architecture",
-      "command": "mkdir -p build/factonio && npx --no-install depcruise --config .dependency-cruiser.cjs --output-type json src > build/factonio/depcruise.json && python3 .factonio/depcruise_to_sarif.py build/factonio/depcruise.json build/factonio/architecture-js.sarif",
+      "command": "mkdir -p build/factonio && ./node_modules/.bin/depcruise --config .dependency-cruiser.cjs --output-type json src > build/factonio/depcruise.json && python3 .factonio/depcruise_to_sarif.py build/factonio/depcruise.json build/factonio/architecture-js.sarif",
       "optional": false,
       "description": "dependency-cruiser layer rules (.dependency-cruiser.cjs) as SARIF; zero errors.",
       "report": {
