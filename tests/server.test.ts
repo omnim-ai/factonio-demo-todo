@@ -38,6 +38,15 @@ describe("GET /api/health", () => {
   });
 });
 
+describe("GET /", () => {
+  test("serves the HTML page", async () => {
+    const res = await call("GET", "/");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(await res.text()).toStartWith("<!doctype html>");
+  });
+});
+
 describe("/api/todos", () => {
   test("POST creates, GET lists in creation order, toggling and renaming never reorder", async () => {
     const created = await call("POST", "/api/todos", { title: "  first ", extra: true });
@@ -134,6 +143,9 @@ describe("DELETE /api/todos/:id", () => {
 
 describe("routing", () => {
   test.each([
+    ["POST", "/", "GET"],
+    ["DELETE", "/", "GET"],
+    ["HEAD", "/", "GET"],
     ["POST", "/api/health", "GET"],
     ["DELETE", "/api/todos", "GET, POST"],
     ["PUT", "/api/todos", "GET, POST"],
@@ -147,8 +159,8 @@ describe("routing", () => {
   });
 
   test.each([
-    ["GET", "/"],
     ["GET", "/nope"],
+    ["GET", "/index.html"],
     ["GET", "/api/todos/"],
     ["GET", "/api/health/"],
     ["PATCH", "/api/todos/1/x"],
@@ -198,7 +210,10 @@ describe("createServer", () => {
       expect(created.status).toBe(201);
       const list = await fetch(new URL("/api/todos", server.url));
       expect(((await list.json()) as { todos: { title: string }[] }).todos[0]?.title).toBe("over the wire");
-      const missing = await fetch(new URL("/", server.url));
+      const page = await fetch(new URL("/", server.url));
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      const missing = await fetch(new URL("/nope", server.url));
       expect(missing.status).toBe(404);
     } finally {
       await server.stop(true);
