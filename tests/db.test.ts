@@ -1,0 +1,94 @@
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createTodoStore, type TodoStore } from "../src/db/store";
+
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+describe("in-memory store", () => {
+  let store: TodoStore;
+  beforeEach(() => {
+    store = createTodoStore();
+  });
+  afterEach(() => store.close());
+
+  test("create returns an incomplete todo with a UTC ISO createdAt", () => {
+    const todo = store.create("Buy milk");
+    expect(todo).toEqual({ id: 1, title: "Buy milk", completed: false, createdAt: expect.any(String) });
+    expect(todo.createdAt).toMatch(ISO_UTC);
+    expect(store.get(1)).toEqual(todo);
+    expect(store.list()).toEqual([todo]);
+  });
+
+  test("get returns null for a missing id", () => {
+    expect(store.get(99)).toBeNull();
+  });
+
+  test("update changes only the given fields and keeps createdAt", () => {
+    const created = store.create("a");
+    expect(store.update(created.id, { completed: true })).toEqual({ ...created, completed: true });
+    expect(store.update(created.id, { title: "b" })).toEqual({ ...created, title: "b", completed: true });
+    expect(store.update(created.id, { title: "c", completed: false })).toEqual({ ...created, title: "c" });
+    expect(store.update(created.id, {})).toEqual({ ...created, title: "c" });
+    expect(store.update(404, { completed: true })).toBeNull();
+  });
+
+  test("remove reports whether a row was deleted and ids are never reused", () => {
+    const first = store.create("one");
+    const second = store.create("two");
+    expect(store.remove(second.id)).toBe(true);
+    expect(store.remove(second.id)).toBe(false);
+    expect(store.create("three").id).toBe(3);
+    expect(store.list().map((t) => t.id)).toEqual([first.id, 3]);
+  });
+
+  test("schema CHECK constraints reject invalid titles", () => {
+    expect(() => store.create("")).toThrow();
+    expect(() => store.create("x".repeat(201))).toThrow();
+    expect(store.create("😀".repeat(200)).title).toBe("😀".repeat(200));
+  });
+
+  test("titles are bound as parameters, not interpolated", () => {
+    const title = "'); DROP TABLE todos; --";
+    expect(store.create(title).title).toBe(title);
+    expect(store.list()).toHaveLength(1);
+  });
+});
+
+describe("file-backed store", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "todo-db-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("persists across reopen with WAL mode and an idempotent schema", () => {
+    const path = join(dir, "todos.db");
+    const first = createTodoStore(path);
+    const created = first.create("persist me");
+    first.update(created.id, { completed: true });
+    first.remove(first.create("gone").id);
+    first.close();
+
+    const second = createTodoStore(path);
+    expect(second.list()).toEqual([{ ...created, completed: true }]);
+    expect(second.create("next").id).toBe(3);
+    second.close();
+
+    const raw = new Database(path, { readonly: true });
+    expect(raw.query<{ journal_mode: string }, []>("PRAGMA journal_mode").get()).toEqual({
+      journal_mode: "wal",
+    });
+    raw.close();
+  });
+
+  test("CHECK constraint rejects completed outside 0/1", () => {
+    const path = join(dir, "check.db");
+    createTodoStore(path).close();
+    const raw = new Database(path);
+    expect(() => raw.run("INSERT INTO todos (title, completed, created_at) VALUES ('x', 2, 'now')")).toThrow();
+    raw.close();
+  });
+});

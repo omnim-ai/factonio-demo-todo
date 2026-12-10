@@ -1,0 +1,24 @@
+{
+  "name": "factonio-demo-todo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "typecheck": "tsc -p .",
+    "lint": "oxlint",
+    "lint:sarif": "mkdir -p build/factonio && oxlint -f sarif > build/factonio/oxlint.sarif",
+    "arch": "depcruise src --config .dependency-cruiser.cjs",
+    "test": "bun test",
+    "test:ci": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-dir=build/factonio/coverage --reporter=junit --reporter-outfile=build/factonio/junit.xml",
+    "check": "bun run typecheck && bun run lint && bun run arch && bun run test:ci"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "dependency-cruiser": "18.9.1",
+    "oxlint": "1.97.0",
+    "typescript": "~5.9.3"
+  }
+}
