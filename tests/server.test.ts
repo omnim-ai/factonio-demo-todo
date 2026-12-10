@@ -66,10 +66,26 @@ describe("/api/todos", () => {
     ["non-string title", { title: 1 }],
     ["whitespace title", { title: " \t " }],
     ["too-long title", { title: "x".repeat(201) }],
-    ["NUL title", { title: "\0" }],
+    ["too-long NUL title", { title: `\0${"x".repeat(200)}` }],
   ])("POST rejects %s with 400", async (_name, body) => {
     await expectError(await call("POST", "/api/todos", body), 400);
     expect(store.list()).toEqual([]);
+  });
+});
+
+describe("NUL-containing titles", () => {
+  test.each(["\0", "\0a", "a\0b", "A\0B"])("POST, PATCH and GET preserve %p", async (title) => {
+    const created = await call("POST", "/api/todos", { title: ` ${title} ` });
+    expect(created.status).toBe(201);
+    const { todo } = (await created.json()) as { todo: { id: number; title: string } };
+    expect(todo.title).toBe(title);
+
+    const patched = await call("PATCH", `/api/todos/${todo.id}`, { title: `${title}${title}` });
+    expect(patched.status).toBe(200);
+    expect(((await patched.json()) as { todo: { title: string } }).todo.title).toBe(`${title}${title}`);
+
+    const list = (await (await call("GET", "/api/todos")).json()) as { todos: { title: string }[] };
+    expect(list.todos.map((t) => t.title)).toEqual([`${title}${title}`]);
   });
 });
 

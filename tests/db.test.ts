@@ -47,7 +47,15 @@ describe("in-memory store", () => {
   test("schema CHECK constraints reject invalid titles", () => {
     expect(() => store.create("")).toThrow();
     expect(() => store.create("x".repeat(201))).toThrow();
+    expect(() => store.create(`\0${"😀".repeat(200)}`)).toThrow();
     expect(store.create("😀".repeat(200)).title).toBe("😀".repeat(200));
+  });
+
+  test.each(["\0", "\0a", "a\0b", `\0${"😀".repeat(199)}`])("round-trips NUL titles %#", (title) => {
+    const created = store.create(title);
+    expect(created.title).toBe(title);
+    expect(store.get(created.id)?.title).toBe(title);
+    expect(store.update(created.id, { title: `${title}!` })?.title).toBe(`${title}!`);
   });
 
   test("titles are bound as parameters, not interpolated", () => {
@@ -82,6 +90,18 @@ describe("file-backed store", () => {
       journal_mode: "wal",
     });
     raw.close();
+  });
+
+  test("NUL-containing titles persist across reopen", () => {
+    const path = join(dir, "nul.db");
+    const titles = ["\0", "\0a", "a\0b"];
+    const first = createTodoStore(path);
+    for (const title of titles) first.create(title);
+    first.close();
+
+    const second = createTodoStore(path);
+    expect(second.list().map((t) => t.title)).toEqual(titles);
+    second.close();
   });
 
   test("CHECK constraint rejects completed outside 0/1", () => {

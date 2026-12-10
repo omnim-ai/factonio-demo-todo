@@ -12,9 +12,15 @@ export type TodoStore = {
 
 type TodoRow = { id: number; title: string; completed: number; created_at: string };
 
+// SQLite's length() and substr() stop at the first NUL, so non-emptiness is
+// checked on the byte length. shortcut: a NUL-containing title of over 200 code
+// points but at most 800 bytes passes this CHECK (the domain enforces the exact
+// limit); upgrade to an exact SQL code-point count if non-domain writers appear.
 const SCHEMA = `CREATE TABLE IF NOT EXISTS todos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+  title TEXT NOT NULL CHECK (
+    length(CAST(title AS BLOB)) BETWEEN 1 AND 800 AND length(title) <= 200
+  ),
   completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
   created_at TEXT NOT NULL
 )`;

@@ -22,8 +22,6 @@ const ID_PATTERN = /^[1-9][0-9]*$/;
 export function validateTitle(raw: string): Result<string> {
   const title = raw.trim();
   if (title.length === 0) return fail("Title must not be empty");
-  // SQLite's length() stops at NUL, so such titles would break the schema CHECK.
-  if (title.includes("\0")) return fail("Title must not contain NUL characters");
   if ([...title].length > MAX_TITLE_LENGTH) {
     return fail(`Title must be at most ${MAX_TITLE_LENGTH} characters`);
   }

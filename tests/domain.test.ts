@@ -28,8 +28,17 @@ describe("validateTitle", () => {
     expect(validateTitle(raw)).toEqual({ ok: false, error: "Title must not be empty" });
   });
 
-  test.each(["\0", "a\0b", " \0 "])("rejects NUL characters %#", (raw) => {
-    expect(validateTitle(raw)).toEqual({ ok: false, error: "Title must not contain NUL characters" });
+  test.each([
+    ["\0", "\0"],
+    ["a\0b", "a\0b"],
+    [" \0 ", "\0"],
+    [`\0${"a".repeat(199)}`, `\0${"a".repeat(199)}`],
+  ])("accepts NUL characters as ordinary code points %#", (raw, value) => {
+    expect(validateTitle(raw)).toEqual({ ok: true, value });
+  });
+
+  test("counts NUL toward the 200 code-point limit", () => {
+    expect(validateTitle(`\0${"a".repeat(200)}`).ok).toBe(false);
   });
 
   test("counts Unicode code points, not UTF-16 units", () => {
