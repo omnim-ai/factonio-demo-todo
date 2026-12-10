@@ -55,7 +55,8 @@ describe("in-memory store", () => {
     const created = store.create(title);
     expect(created.title).toBe(title);
     expect(store.get(created.id)?.title).toBe(title);
-    expect(store.update(created.id, { title: `${title}!` })?.title).toBe(`${title}!`);
+    const updated = `${[...title].slice(0, 199).join("")}!`;
+    expect(store.update(created.id, { title: updated })?.title).toBe(updated);
   });
 
   test("titles are bound as parameters, not interpolated", () => {
@@ -102,6 +103,30 @@ describe("file-backed store", () => {
     const second = createTodoStore(path);
     expect(second.list().map((t) => t.title)).toEqual(titles);
     second.close();
+  });
+
+  test("schema enforces 1-200 code points for independent writers", () => {
+    const path = join(dir, "codepoints.db");
+    createTodoStore(path).close();
+    const raw = new Database(path);
+    const insert = (title: string) =>
+      raw.run("INSERT INTO todos (title, created_at) VALUES (?, 'now')", [title]);
+    const id = Number(insert("seed").lastInsertRowid);
+    const update = (title: string) => raw.run("UPDATE todos SET title = ? WHERE id = ?", [title, id]);
+    const accepted = ["\0", `\0${"a".repeat(199)}`, "😀".repeat(200), `\0${"😀".repeat(199)}`, "é".repeat(200)];
+    const rejected = ["", `\0${"a".repeat(200)}`, `\0${"😀".repeat(200)}`, "a".repeat(201), "é".repeat(201)];
+    for (const title of accepted) {
+      expect(() => insert(title)).not.toThrow();
+      expect(() => update(title)).not.toThrow();
+    }
+    for (const title of rejected) {
+      expect(() => insert(title)).toThrow();
+      expect(() => update(title)).toThrow();
+    }
+    expect(() => raw.run("INSERT INTO todos (title, created_at) VALUES (x'61', 'now')")).toThrow();
+    const titles = raw.query<{ title: string }, []>("SELECT title FROM todos ORDER BY id").all();
+    expect(titles.map((r) => r.title)).toEqual(["é".repeat(200), ...accepted]);
+    raw.close();
   });
 
   test("CHECK constraint rejects completed outside 0/1", () => {

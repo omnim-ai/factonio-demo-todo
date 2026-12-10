@@ -12,18 +12,32 @@ export type TodoStore = {
 
 type TodoRow = { id: number; title: string; completed: number; created_at: string };
 
-// SQLite's length() and substr() stop at the first NUL, so non-emptiness is
-// checked on the byte length. shortcut: a NUL-containing title of over 200 code
-// points but at most 800 bytes passes this CHECK (the domain enforces the exact
-// limit); upgrade to an exact SQL code-point count if non-domain writers appear.
-const SCHEMA = `CREATE TABLE IF NOT EXISTS todos (
+// SQLite's length() stops at the first NUL, so the CHECK bounds the UTF-8 byte
+// length (1-800) and the triggers count code points exactly: every byte whose
+// high nibble is not 8-B (a UTF-8 continuation byte) starts one code point.
+const TITLE_CODE_POINTS = `(
+  WITH RECURSIVE b(h, pos) AS (
+    SELECT hex(substr(CAST(NEW.title AS BLOB), 1, 801)), 1
+    UNION ALL SELECT h, pos + 2 FROM b WHERE pos + 2 <= length(h)
+  )
+  SELECT count(*) FROM b WHERE pos <= length(h) AND substr(h, pos, 1) NOT IN ('8', '9', 'A', 'B')
+)`;
+
+const titleTrigger = (name: string, event: string) =>
+  `CREATE TRIGGER IF NOT EXISTS ${name} BEFORE ${event} ON todos
+  WHEN ${TITLE_CODE_POINTS} NOT BETWEEN 1 AND 200
+  BEGIN SELECT RAISE(ABORT, 'title must be 1 to 200 Unicode code points'); END`;
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS todos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL CHECK (
-    length(CAST(title AS BLOB)) BETWEEN 1 AND 800 AND length(title) <= 200
-  ),
+  title TEXT NOT NULL CHECK (typeof(title) = 'text' AND length(CAST(title AS BLOB)) BETWEEN 1 AND 800),
   completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
   created_at TEXT NOT NULL
-)`;
+)`,
+  titleTrigger("todos_title_codepoints_insert", "INSERT"),
+  titleTrigger("todos_title_codepoints_update", "UPDATE OF title"),
+];
 
 const COLUMNS = "id, title, completed, created_at";
 
@@ -39,7 +53,7 @@ function toTodo(row: TodoRow): Todo {
 export function createTodoStore(dbPath = ":memory:"): TodoStore {
   const db = new Database(dbPath, { create: true, strict: true });
   if (dbPath !== ":memory:") db.run("PRAGMA journal_mode = WAL");
-  db.run(SCHEMA);
+  for (const statement of SCHEMA) db.run(statement);
 
   const listStmt = db.prepare<TodoRow, []>(
     `SELECT ${COLUMNS} FROM todos`,
