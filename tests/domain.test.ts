@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  countOpenTodos,
   MAX_TITLE_LENGTH,
   parseCreateInput,
   parsePatchInput,
@@ -138,6 +139,20 @@ describe("toggleTodo", () => {
     expect(toggled).not.toBe(original);
     expect(original.completed).toBe(false);
     expect(toggleTodo(toggled).completed).toBe(false);
+  });
+});
+
+const open = (id: number) => todo(id, "2026-01-01T00:00:00.000Z");
+const done = (id: number) => todo(id, "2026-01-01T00:00:00.000Z", { completed: true });
+
+describe("countOpenTodos", () => {
+  test.each([
+    ["empty", [], 0],
+    ["all completed", [done(1), done(2)], 0],
+    ["mixed", [open(1), done(2), open(3)], 2],
+    ["mixed, reordered", [done(2), open(3), open(1)], 2],
+  ])("counts only uncompleted todos: %s", (_name, todos, expected) => {
+    expect(countOpenTodos(todos)).toBe(expected);
   });
 });
 

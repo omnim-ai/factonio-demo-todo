@@ -75,6 +75,10 @@ export function toggleTodo(todo: Todo): Todo {
   return { ...todo, completed: !todo.completed };
 }
 
+export function countOpenTodos(todos: readonly Todo[]): number {
+  return todos.filter((todo) => !todo.completed).length;
+}
+
 export function sortTodos(todos: readonly Todo[]): Todo[] {
   return todos.toSorted((a, b) => {
     if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
