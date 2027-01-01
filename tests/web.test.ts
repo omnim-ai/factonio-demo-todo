@@ -58,6 +58,15 @@ describe("accessibility", () => {
     expect(markup).toMatch(/<ul id="todo-list"[^>]*hidden><\/ul>/);
   });
 
+  test("the open summary is an initially hidden polite status above the empty hint and the list", () => {
+    const summary = /<p id="summary"[^>]*><\/p>/.exec(markup)?.[0] ?? "";
+    expect(summary).toContain('role="status"');
+    expect(summary).toContain('aria-atomic="true"');
+    expect(summary).toContain(" hidden>");
+    const order = ["loading", "summary", "empty", "todo-list"].map((id) => markup.indexOf(`id="${id}"`));
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+  });
+
   test("each todo gets a labelled checkbox and a delete button named after its title", () => {
     expect(script).toContain('document.createElement("label")');
     expect(script).toContain('box.type = "checkbox"');
@@ -189,11 +198,11 @@ class FakeDocument {
   activeElement: FakeElement | null = null;
   private byId = new Map<string, FakeElement>();
   constructor() {
-    for (const id of ["add-form", "new-title", "add-submit", "error-banner", "loading", "empty", "todo-list"]) {
+    for (const id of ["add-form", "new-title", "add-submit", "error-banner", "loading", "summary", "empty", "todo-list"]) {
       const el = this.createElement();
       el.id = id;
       el.parent = this;
-      el.hidden = ["error-banner", "empty", "todo-list"].includes(id);
+      el.hidden = ["error-banner", "summary", "empty", "todo-list"].includes(id);
       this.byId.set(id, el);
     }
   }
@@ -252,7 +261,16 @@ async function openPage(titles: string[], intercept: Intercept = () => undefined
     box.checked = !box.checked;
     box.dispatch("change");
   };
-  return { store, doc, list, control, toggle, banner: doc.getElementById("error-banner") };
+  const add = async (title: string) => {
+    doc.getElementById("new-title").value = title;
+    doc.getElementById("add-form").dispatch("submit");
+    await settle();
+  };
+  const summary = () => {
+    const el = doc.getElementById("summary");
+    return el.hidden ? null : el.textContent;
+  };
+  return { store, doc, list, control, toggle, add, summary, banner: doc.getElementById("error-banner") };
 }
 
 describe("client behaviour", () => {
@@ -374,5 +392,106 @@ describe("client behaviour", () => {
     expect(input.value).toBe("");
     expect(page.banner.hidden).toBe(true);
     expect(page.doc.activeElement).toBe(input);
+  });
+});
+
+describe("open summary", () => {
+  test("follows every add, completion, reopening and deletion", async () => {
+    const page = await openPage([]);
+    expect(page.summary()).toBe("Nothing open");
+    expect(page.doc.getElementById("empty").hidden).toBe(false);
+    const seen: (string | null)[] = [];
+    const step = async (act: () => void | Promise<void>) => {
+      await act();
+      await settle();
+      seen.push(page.summary());
+    };
+    await step(() => page.add("Red"));
+    await step(() => page.add("Blue"));
+    await step(() => page.toggle(1));
+    await step(() => page.toggle(1));
+    await step(() => page.toggle(1));
+    await step(() => page.control("delete-1").dispatch("click"));
+    await step(() => page.control("delete-2").dispatch("click"));
+    expect(seen).toEqual(["1 open", "2 open", "1 open", "2 open", "1 open", "1 open", "Nothing open"]);
+  });
+
+  test("stays hidden while loading and after a failed first load", async () => {
+    const firstGet = deferred();
+    const page = await openPage(["a"], (method) =>
+      method === "GET" ? firstGet.promise.then(() => failure("Internal server error")) : undefined,
+    );
+    expect(page.summary()).toBeNull();
+    firstGet.release();
+    await settle();
+    expect(page.banner.textContent).toBe("Internal server error");
+    expect(page.summary()).toBeNull();
+    expect(page.doc.getElementById("empty").hidden).toBe(true);
+  });
+
+  test("a rejected add keeps the confirmed summary until the next success", async () => {
+    const page = await openPage(["Oak"]);
+    await page.add("   ");
+    expect(page.banner.textContent).toBe("Title must not be empty");
+    expect(page.summary()).toBe("1 open");
+    await page.add("Pine");
+    expect(page.banner.hidden).toBe(true);
+    expect(page.summary()).toBe("2 open");
+  });
+
+  test("a failed refresh keeps the confirmed summary until the next success", async () => {
+    let failGet = false;
+    const page = await openPage(["a", "b"], (method) =>
+      method === "GET" && failGet ? Promise.resolve(failure("Temporary failure")) : undefined,
+    );
+    failGet = true;
+    page.toggle(1);
+    await settle();
+    expect(page.banner.textContent).toBe("Temporary failure");
+    expect(page.summary()).toBe("2 open");
+    failGet = false;
+    page.control("delete-2").dispatch("click");
+    await settle();
+    expect(page.banner.hidden).toBe(true);
+    expect(page.summary()).toBe("Nothing open");
+    expect(page.list.children).toHaveLength(1);
+  });
+
+  test("ignores a superseded response", async () => {
+    const slowGet = deferred();
+    let delayNextGet = false;
+    const page = await openPage(["a", "b"], (method, _path, respond) => {
+      if (method === "PATCH") delayNextGet = true;
+      if (method !== "GET" || !delayNextGet) return undefined;
+      delayNextGet = false;
+      const snapshot = respond();
+      return slowGet.promise.then(() => snapshot);
+    });
+    page.toggle(1);
+    await settle();
+    page.control("delete-2").dispatch("click");
+    await settle();
+    expect(page.summary()).toBe("Nothing open");
+    slowGet.release();
+    await settle();
+    expect(page.summary()).toBe("Nothing open");
+  });
+
+  test("shows the supplied number and is omitted when the response has none", async () => {
+    let extra: { openCount?: number } = { openCount: 7 };
+    const page = await openPage(["a"], (method, _path, respond) =>
+      method === "GET"
+        ? respond().then(async (res) => {
+            const { todos } = (await res.json()) as { todos: unknown[] };
+            return Response.json({ todos, ...extra });
+          })
+        : undefined,
+    );
+    expect(page.summary()).toBe("7 open");
+    extra = {};
+    await page.add("b");
+    expect(page.summary()).toBeNull();
+    expect(page.list.children).toHaveLength(2);
+    expect(page.banner.hidden).toBe(true);
   });
 });

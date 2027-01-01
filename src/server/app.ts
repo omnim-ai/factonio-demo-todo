@@ -1,5 +1,5 @@
 import type { Server } from "bun";
-import { parseCreateInput, parsePatchInput, parseTodoId, sortTodos } from "../domain/todo";
+import { countOpenTodos, parseCreateInput, parsePatchInput, parseTodoId, sortTodos } from "../domain/todo";
 import type { Result } from "../domain/todo";
 import type { TodoStore } from "../db/store";
 import { renderPage } from "../web/page";
@@ -37,7 +37,10 @@ const page = async (req: Request) =>
 
 function route(store: TodoStore): Handler {
   const collection = async (req: Request) => {
-    if (req.method === "GET") return json(200, { todos: sortTodos(store.list()) });
+    if (req.method === "GET") {
+      const todos = store.list();
+      return json(200, { todos: sortTodos(todos), openCount: countOpenTodos(todos) });
+    }
     if (req.method !== "POST") return methodNotAllowed("GET, POST");
     const body = await readJson(req);
     if (!body.ok) return error(400, body.error);

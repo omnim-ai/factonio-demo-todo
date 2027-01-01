@@ -34,6 +34,7 @@ input[type="checkbox"] {
 .banner { border: 1px solid #0b3327; padding: 0.5rem 0.75rem; margin: 0 0 1rem; font-weight: 600; }
 .banner[hidden], .status[hidden] { display: none; }
 .status { margin: 0; padding: 0.75rem 0; }
+.summary { margin: 0 0 0.5rem; font-weight: 600; }
 .todo-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid #0b3327; }
 .todo-list li {
   display: flex;
@@ -71,6 +72,7 @@ const SCRIPT = `
   var submit = document.getElementById("add-submit");
   var banner = document.getElementById("error-banner");
   var loading = document.getElementById("loading");
+  var summary = document.getElementById("summary");
   var empty = document.getElementById("empty");
   var list = document.getElementById("todo-list");
   var pendingFocus = null;
@@ -163,6 +165,13 @@ const SCRIPT = `
     return item;
   }
 
+  // A response without openCount leaves the list usable and the summary omitted.
+  function renderSummary(openCount) {
+    var known = typeof openCount === "number";
+    summary.hidden = !known;
+    summary.textContent = known ? (openCount === 0 ? "Nothing open" : openCount + " open") : "";
+  }
+
   function render(todos) {
     list.replaceChildren.apply(list, todos.map(renderTodo));
     list.hidden = todos.length === 0;
@@ -178,6 +187,7 @@ const SCRIPT = `
     return request("GET", "/api/todos").then(function (data) {
       if (seq !== loadSeq) return;
       loading.hidden = true;
+      renderSummary(data.openCount);
       render(data.todos);
     }, function (err) {
       if (seq !== loadSeq) return;
@@ -236,6 +246,7 @@ const PAGE = `<!doctype html>
 <section aria-labelledby="list-heading">
 <h2 id="list-heading" class="visually-hidden">Todo list</h2>
 <p id="loading" class="status" role="status">Loading todos…</p>
+<p id="summary" class="summary" role="status" aria-atomic="true" hidden></p>
 <p id="empty" class="status" hidden>No todos yet</p>
 <ul id="todo-list" class="todo-list" hidden></ul>
 </section>

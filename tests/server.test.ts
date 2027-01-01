@@ -66,6 +66,30 @@ describe("/api/todos", () => {
     ]);
   });
 
+  test("GET returns openCount for exactly the listed todos", async () => {
+    const list = async () => (await call("GET", "/api/todos")).json();
+    expect(await list()).toEqual({ todos: [], openCount: 0 });
+    const first = store.create("first");
+    const second = store.create("second");
+    expect(await list()).toEqual({ todos: [first, second], openCount: 2 });
+    await call("PATCH", "/api/todos/1", { completed: true });
+    expect(await list()).toEqual({ todos: [{ ...first, completed: true }, second], openCount: 1 });
+    await call("PATCH", "/api/todos/2", { completed: true });
+    expect(await list()).toEqual({
+      todos: [{ ...first, completed: true }, { ...second, completed: true }],
+      openCount: 0,
+    });
+    await call("PATCH", "/api/todos/1", { completed: false });
+    await call("DELETE", "/api/todos/2");
+    expect(await list()).toEqual({ todos: [first], openCount: 1 });
+  });
+
+  test("GET derives todos and openCount from one store read", async () => {
+    const listSpy = spyOn(store, "list");
+    await call("GET", "/api/todos");
+    expect(listSpy).toHaveBeenCalledTimes(1);
+  });
+
   test.each([
     ["invalid JSON", "{nope"],
     ["empty body", ""],

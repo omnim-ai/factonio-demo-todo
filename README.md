@@ -54,7 +54,7 @@ All bodies are JSON. A todo is `{ "id": number, "title": string, "completed": bo
 |---|---|---|
 | `GET /` | `200` HTML page | `405` for other methods |
 | `GET /api/health` | `200 {"ok": true}` | `405` |
-| `GET /api/todos` | `200 {"todos": [...]}` in creation order | `405` |
+| `GET /api/todos` | `200 {"todos": [...], "openCount": number}`; todos in creation order, `openCount` is how many of them are not completed | `405` |
 | `POST /api/todos` `{"title"}` | `201 {"todo": {...}}` | `400` invalid JSON / body / title |
 | `PATCH /api/todos/:id` `{"title"?, "completed"?}` | `200 {"todo": {...}}` | `400` invalid id or payload, `404` missing |
 | `DELETE /api/todos/:id` | `204` empty body | `400` invalid id, `404` missing |
@@ -73,7 +73,7 @@ curl -s -X PATCH localhost:3000/api/todos/1 -H 'Content-Type: application/json' 
 A functional core with thin adapters around it:
 
 ```
-src/domain/todo.ts   pure core: Todo type, validation/parsing (Result), toggleTodo, sortTodos; no imports
+src/domain/todo.ts   pure core: Todo type, validation/parsing (Result), toggleTodo, countOpenTodos, sortTodos; no imports
 src/db/store.ts      SQLite adapter (bun:sqlite), stores already-valid data
 src/server/app.ts    HTTP adapter: route -> domain parser -> store -> JSON response
 src/web/page.ts      renderPage(): the self-contained HTML/CSS/JS page served at GET /
@@ -88,8 +88,8 @@ Rules, enforced by `bun run arch` (`.dependency-cruiser.cjs`):
 - `src/web` never imports `src/db`, `src/server` or `src/index.ts`.
 - No import cycles; every import must resolve.
 
-Business rules (validation, ordering) live only in `src/domain`. The browser client never validates, trims or sorts;
-it shows whatever the API returns.
+Business rules (validation, ordering, counting) live only in `src/domain`. The browser client never validates, trims,
+sorts or counts; it shows whatever the API returns.
 
 ## Quality gates
 
